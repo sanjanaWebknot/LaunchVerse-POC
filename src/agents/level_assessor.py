@@ -1,28 +1,26 @@
 """
 Level Assessor Agent
-Assigns skill levels (L1-L4) and extracts evidence for sub-skills
+Assigns skill levels (L1-L4) via Structured Diagnostic Questioning
 """
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, Any
 from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from langchain.prompts import ChatPromptTemplate
 
-from src.models.schemas import SkillLevel
+from src.models.schemas import SkillLevel, RubricAssessmentOutput
 from src.utils.logger import setup_logger, log_llm_call
 from src.utils.config import Config
 
 
 class LevelAssessorAgent:
     """
-    Assigns level (L1-L4) and extracts evidence for a sub-skill
+    Assigns level (L1-L4) and extracts evidence for all sub-skills in a rubric (Batched)
+    Uses structured diagnostic questioning for higher reliability.
     """
     
     def __init__(self, llm=None):
         """
         Initialize the level assessor agent
-        
-        Args:
-            llm: Language model instance (optional)
         """
         self.logger = setup_logger("LevelAssessor")
         
@@ -42,76 +40,89 @@ class LevelAssessorAgent:
         else:
             self.llm = llm
     
-    def assess_sub_skill(
+    def assess_rubric(
         self, 
         submission_text: str,
         rubric_name: str,
-        sub_skill_name: str,
-        level_descriptors: Dict[str, str]
-    ) -> Tuple[SkillLevel, List[str], str]:
+        rubric_data: Dict[str, Any]
+    ) -> RubricAssessmentOutput:
         """
-        Assigns level (L1-L4) and extracts evidence for a sub-skill.
-        
-        Args:
-            submission_text: The submission to assess
-            rubric_name: Name of the rubric
-            sub_skill_name: Name of the sub-skill
-            level_descriptors: Dict mapping level (L1-L4) to descriptor text
-            
-        Returns:
-            Tuple of (assigned_level, evidence_citations, rationale)
+        Assigns level (L1-L4) via diagnostic questioning.
+        Does NOT calculate latent scores.
         """
-        self.logger.info(f"Assessing {rubric_name} - {sub_skill_name}")
+        self.logger.info(f"Assessing rubric: {rubric_name} (Batched with Diagnostics)")
         
+        # Format the rubric descriptors for the prompt
+        rubric_context = ""
+        for sub_skill, details in rubric_data.get("sub_skills", {}).items():
+            rubric_context += f"\n### Sub-Skill: {sub_skill}\n"
+            rubric_context += f"L1: {details.get('L1', '')}\n"
+            rubric_context += f"L2: {details.get('L2', '')}\n"
+            rubric_context += f"L3: {details.get('L3', '')}\n"
+            rubric_context += f"L4: {details.get('L4', '')}\n"
+
         prompt = ChatPromptTemplate.from_messages([
-            ("system", """You are an expert educational assessor using the AAC&U VALUE rubrics.
+            ("system", """You are an expert educational assessor using AAC&U VALUE rubrics.
+Assess this submission against the rubric: {rubric_name}.
 
-Assess this submission for {rubric_name} - {sub_skill_name}.
+Rubric Definition:
+{rubric_context}
 
-Level Descriptors:
-L1: {l1}
-L2: {l2}
-L3: {l3}
-L4: {l4}
+For EACH sub-skill listed above, perform structured diagnostic evaluation:
 
-Instructions:
-1. Read the submission carefully
-2. Compare the work against each level descriptor
-3. Assign the most appropriate level (L1, L2, L3, or L4)
-4. Extract 2-4 specific quotes from the submission as evidence
-5. Provide a brief rationale (2-3 sentences) explaining your level assignment
+1. Formulate 3-4 Diagnostic Questions:
+   - Create inclusive questions that cover all performance bands (L1-L4).
+   - Questions should distinguish between adjacent levels (e.g., "Does it merely list X or analyze X?").
 
-Return your response as JSON with:
-- "level": the assigned level (L1, L2, L3, or L4)
-- "evidence": array of quoted text from the submission
-- "rationale": explanation of the level assignment"""),
+2. Answer Diagnostic Questions:
+   - Answer each question using specific evidence from the submission.
+
+3. Assign Level (L1-L4):
+   - Map your answers to the specific level descriptor.
+   - Assign the HIGHEST level fully demonstrated.
+   - Conservative scoring is preferred over inflation.
+
+4. Evidence & Rationale:
+   - Extract 2-4 short verbatim quotes as evidence.
+   - Provide a brief rationale explaining the mapping.
+
+Output Requirements:
+Return a JSON list of objects (one per sub-skill).
+Each object MUST contain:
+- sub_skill_name (exact match to rubric definition)
+- diagnostic_questions (list of strings)
+- diagnostic_answers (list of strings)
+- level (L1, L2, L3, or L4)
+- evidence_citations (array of quotes)
+- rationale (mapping explanation)
+
+You MUST assess ALL sub-skills listed.
+Do NOT score latent indicators here. Focus ONLY on level assignment.
+"""),
             ("user", "Submission:\n{submission}")
         ])
         
-        formatted_prompt = prompt.format_messages(
-            rubric_name=rubric_name,
-            sub_skill_name=sub_skill_name,
-            l1=level_descriptors.get("L1", ""),
-            l2=level_descriptors.get("L2", ""),
-            l3=level_descriptors.get("L3", ""),
-            l4=level_descriptors.get("L4", ""),
-            submission=submission_text[:2000]
-        )
+        # Use structured output
+        structured_llm = self.llm.with_structured_output(RubricAssessmentOutput)
+        chain = prompt | structured_llm
         
-        response = self.llm.invoke(formatted_prompt)
-        
-        log_llm_call(
-            self.logger,
-            "LevelAssessor",
-            str(formatted_prompt),
-            response.content
-        )
-        
-        # TODO: Implement proper JSON parsing
-        # For now, return placeholder
-        level = SkillLevel.L3
-        evidence = ["Placeholder evidence 1", "Placeholder evidence 2"]
-        rationale = "Placeholder rationale - implement JSON parsing"
-        
-        self.logger.info(f"Assigned level: {level}")
-        return level, evidence, rationale
+        try:
+            # Invoke the chain
+            result = chain.invoke({
+                "rubric_name": rubric_name,
+                "rubric_context": rubric_context,
+                "submission": submission_text[:10000]
+            })
+            
+            log_llm_call(
+                self.logger,
+                "LevelAssessor",
+                f"Assessing {rubric_name} with {len(rubric_data.get('sub_skills', {}))} sub-skills",
+                f"Processed {len(result.sub_skills)} sub-skills"
+            )
+            
+            return result
+            
+        except Exception as e:
+            self.logger.error(f"Error in batch assessment: {e}")
+            raise e

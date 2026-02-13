@@ -3,7 +3,12 @@ Main entry point for LaunchVerse Evaluation Pipeline
 """
 import json
 import sys
+import os
 from pathlib import Path
+
+# Add project root to path
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
 from datetime import datetime
 
 from src.models.schemas import Submission

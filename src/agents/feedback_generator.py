@@ -49,12 +49,7 @@ class FeedbackGeneratorAgent:
         composite_score: float
     ) -> str:
         """
-        Creates summative, evidence-cited feedback.
-        
-        Format:
-        - 2-3 sentences per skill
-        - Cite specific evidence
-        - What's working + what to improve
+        Creates summative, evidence-cited feedback using strict structured input (Optimization #10)
         
         Args:
             submission_text: The submission text
@@ -72,7 +67,7 @@ class FeedbackGeneratorAgent:
         prompt = ChatPromptTemplate.from_messages([
             ("system", """You are an expert educational assessor providing constructive, portfolio-ready feedback.
 
-Generate feedback for this submission based on the skills assessment.
+Generate feedback strictly based on the provided skills assessment data. Do NOT re-analyze the submission for new insights; use ONLY the provided scores and evidence.
 
 Skills Assessed:
 {skills_summary}
@@ -80,23 +75,26 @@ Skills Assessed:
 Composite Score: {composite_score}/100
 
 Guidelines:
-1. Write 2-3 sentences per skill
-2. Reference specific evidence from the submission
-3. Highlight strengths first
-4. Suggest concrete, actionable improvements
-5. Be encouraging and constructive
-6. Use professional but accessible language
-7. Focus on growth and learning
+1. For each Surface Skill, write a structured feedback block.
+2. Ground your feedback in the provided Level, Diagnostic Questioning (Q&A), and Evidence.
+3. Structure:
+   **[Skill Name]** (Percentile: XX)
+   
+   Strength:
+   - [One specific strength based on high-scoring sub-skills or positive evidence]
+   
+   Improvement:
+   - [One specific area for improvement based on lower-scoring sub-skills/levels]
+   
+   Summary:
+   - [2-3 sentences synthesizing performance, referencing both the diagnostic findings and specific evidence provided]
 
-Format:
-**[Skill Name]** (Percentile: XX)
-[Feedback paragraph]
+3. **Overall**
+   - [Concluding paragraph about composite performance and next steps]
 
-[Next skill...]
-
-**Overall**
-[Concluding paragraph about composite performance and next steps]"""),
-            ("user", "Submission:\n{submission}")
+4. Tone: Encouraging, constructive, professional.
+5. Focus on growth and learning. In your response avoid referring to "questions" and "answers" for the diagnostic parts. Use natural language feedback and mention the diagnostic results."""),
+            ("user", "Submission Context (for reference only):\n{submission}")
         ])
         
         formatted_prompt = prompt.format_messages(
@@ -131,10 +129,18 @@ Format:
         for skill in surface_skills:
             lines.append(f"\n{skill.skill_name} (Percentile: {skill.percentile})")
             for sub_skill in skill.sub_skills:
+                citation_summary = "; ".join(sub_skill.evidence_citations[:2])
+                diagnostics = []
+                for q, a in zip(sub_skill.diagnostic_questions, sub_skill.diagnostic_answers):
+                    diagnostics.append(f"Q: {q}\nA: {a}")
+                diagnostics_summary = "\n    ".join(diagnostics)
+                
                 lines.append(
                     f"  - {sub_skill.sub_skill_name}: {sub_skill.level.value} "
-                    f"(Percentile: {sub_skill.percentile})"
+                    f"(Percentile: {sub_skill.percentile})\n"
+                    f"    Latent Score: {sub_skill.latent_score:.2f}\n"
+                    f"    Diagnostic Q&A:\n    {diagnostics_summary}\n"
+                    f"    Evidence: {citation_summary}"
                 )
-                lines.append(f"    Evidence: {', '.join(sub_skill.evidence_citations[:2])}")
         
         return "\n".join(lines)

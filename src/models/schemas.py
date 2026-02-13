@@ -11,11 +11,11 @@ class SkillLevel(str, Enum):
 
 
 class LatentIndicators(BaseModel):
-    completeness: float = Field(ge=0.0, le=1.0)
-    precision: float = Field(ge=0.0, le=1.0)
-    coherence: float = Field(ge=0.0, le=1.0)
-    justification: float = Field(ge=0.0, le=1.0)
-    intentionality: float = Field(ge=0.0, le=1.0)
+    completeness: float = Field(ge=0.0, le=1.0, description="How fully does the work meet everything that the level expects?")
+    precision: float = Field(ge=0.0, le=1.0, description="How clean, correct, and faithful is the execution?")
+    coherence: float = Field(ge=0.0, le=1.0, description="Is the output internally consistent, or fragmented?")
+    justification: float = Field(ge=0.0, le=1.0, description="How well does the work stay aligned to the stated issue, task, or context?")
+    intentionality: float = Field(ge=0.0, le=1.0, description="Does the work look accidental or deliberate?")
 
 
 class SubSkillAssessment(BaseModel):
@@ -26,17 +26,59 @@ class SubSkillAssessment(BaseModel):
     percentile: float = Field(ge=0.0, le=100.0)
     evidence_citations: List[str]
     rationale: str
+    latent_rationale: str = Field(default="", description="Reasoning for the differentiated latent scores")
+    diagnostic_questions: List[str] = Field(default_factory=list)
+    diagnostic_answers: List[str] = Field(default_factory=list)
+
+
+class SubSkillResult(BaseModel):
+    """
+    Optimized structure for single LLM call per sub-skill
+    Includes diagnostic justification but NO latent scoring
+    """
+    sub_skill_name: str
+    level: SkillLevel
+    evidence_citations: List[str]
+    rationale: str
+    diagnostic_questions: List[str]
+    diagnostic_answers: List[str]
+
+
+class LatentScoreItem(BaseModel):
+    sub_skill_name: str
+    latent_indicators: LatentIndicators
+    rationale: str = Field(description="Internal reasoning for these specific scores")
+
+class LatentScoreBatch(BaseModel):
+    rubric_name: str
+    scores: List[LatentScoreItem]
+
+class RubricAssessmentOutput(BaseModel):
+    """
+    Structure for batched rubric assessment
+    Returns list of sub-skill results
+    NO latent scores
+    """
+    rubric_name: str
+    sub_skills: List[SubSkillResult]
 
 
 class SurfaceSkillAssessment(BaseModel):
     skill_name: str
     sub_skills: List[SubSkillAssessment]
     percentile: float = Field(ge=0.0, le=100.0)
+    weight: float = Field(ge=0.0, le=1.0, default=0.0)
 
 
 class RubricSelection(BaseModel):
     rubric_name: str
     justification: str
+    weight: float = Field(ge=0.0, le=1.0, description="Weight of this rubric in the overall score. Sum of all weights must be 1.0.")
+
+
+class RubricSelectionOutput(BaseModel):
+    """Output schema for rubric selection agent"""
+    selections: List[RubricSelection]
 
 
 class TeamMemberContribution(BaseModel):
