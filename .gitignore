@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 .env
 .env.*
+implementation_guide.md
+LaunchVerse_POC_Document.pdf
+tests/
