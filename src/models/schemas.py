@@ -53,6 +53,21 @@ class LatentScoreBatch(BaseModel):
     rubric_name: str
     scores: List[LatentScoreItem]
 
+class SubSkillLatentResult(BaseModel):
+    """
+    Merged structure for single LLM call per sub-skill
+    Includes BOTH diagnostic assessment AND latent indicators
+    """
+    sub_skill_name: str
+    level: SkillLevel
+    evidence_citations: List[str]
+    rationale: str
+    latent_indicators: LatentIndicators
+    latent_rationale: str
+    diagnostic_questions: List[str]
+    diagnostic_answers: List[str]
+
+
 class RubricAssessmentOutput(BaseModel):
     """
     Structure for batched rubric assessment
@@ -61,6 +76,14 @@ class RubricAssessmentOutput(BaseModel):
     """
     rubric_name: str
     sub_skills: List[SubSkillResult]
+
+
+class RubricLatentAssessmentOutput(BaseModel):
+    """
+    Structure for rubric assessment that includes latent indicators
+    """
+    rubric_name: str
+    sub_skills: List[SubSkillLatentResult]
 
 
 class SurfaceSkillAssessment(BaseModel):

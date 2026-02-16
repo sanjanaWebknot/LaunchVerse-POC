@@ -8,6 +8,7 @@ import json
 import sys
 import os
 from pathlib import Path
+import asyncio
 from fastapi import FastAPI,HTTPException
 # Add project root to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -22,18 +23,18 @@ logger = setup_logger("Main")
 
 app = FastAPI(title="LaunchVerse Evaluation API", version="1.0.0")
 @app.post("/evaluate")
-def evaluate_submission(submission:Submission):
+async def evaluate_submission(submission:Submission):
     """Evaluate submission endpoint"""
     try:
         logger.info(f"API for submission recieved as {submission}")
         workflow = EvaluationWorkflow()
-        result = workflow.run(submission)
+        result = await workflow.run(submission)
         return result
     except Exception as e:
         logger.error(f"Error during evaluation: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-def main():
+async def main():
     """Main execution function"""
     
     try:
@@ -62,7 +63,7 @@ def main():
         # Run evaluation
         logger.info("Starting evaluation workflow...")
         workflow = EvaluationWorkflow()
-        result = workflow.run(submission)
+        result = await workflow.run(submission)
         
         # Save output
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -110,4 +111,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        exit_code = asyncio.run(main())
+        sys.exit(exit_code)
+    except KeyboardInterrupt:
+        sys.exit(0)

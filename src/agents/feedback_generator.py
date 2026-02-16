@@ -42,9 +42,8 @@ class FeedbackGeneratorAgent:
         else:
             self.llm = llm
     
-    def generate_feedback(
+    async def generate_feedback(
         self,
-        submission_text: str,
         surface_skills: List[SurfaceSkillAssessment],
         composite_score: float
     ) -> str:
@@ -52,7 +51,6 @@ class FeedbackGeneratorAgent:
         Creates summative, evidence-cited feedback using strict structured input (Optimization #10)
         
         Args:
-            submission_text: The submission text
             surface_skills: List of assessed surface skills
             composite_score: Overall composite score
             
@@ -93,17 +91,15 @@ Guidelines:
    - [Concluding paragraph about composite performance and next steps]
 
 4. Tone: Encouraging, constructive, professional.
-5. Focus on growth and learning. In your response avoid referring to "questions" and "answers" for the diagnostic parts. Use natural language feedback and mention the diagnostic results."""),
-            ("user", "Submission Context (for reference only):\n{submission}")
+5. Focus on growth and learning. In your response avoid referring to "questions" and "answers" for the diagnostic parts. Use natural language feedback and mention the diagnostic results.""")
         ])
         
         formatted_prompt = prompt.format_messages(
             skills_summary=skills_summary,
-            composite_score=composite_score,
-            submission=submission_text[:2000]
+            composite_score=composite_score
         )
         
-        response = self.llm.invoke(formatted_prompt)
+        response = await self.llm.ainvoke(formatted_prompt)
         
         log_llm_call(
             self.logger,

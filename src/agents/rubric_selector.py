@@ -46,7 +46,7 @@ class RubricSelectorAgent:
         
         self.rubrics = get_all_rubrics()
         
-    def select_rubrics(
+    async def select_rubrics(
         self, 
         challenge_description: str, 
         submission_text: str
@@ -137,7 +137,7 @@ Do NOT include commentary outside the JSON.
         chain = prompt | structured_llm
         
         try:
-            result = chain.invoke({
+            result = await chain.ainvoke({
                 "rubric_descriptions": rubric_descriptions,
                 "min_rubrics": Config.MIN_RUBRICS,
                 "max_rubrics": Config.MAX_RUBRICS,

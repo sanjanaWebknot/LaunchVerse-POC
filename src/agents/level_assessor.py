@@ -40,7 +40,7 @@ class LevelAssessorAgent:
         else:
             self.llm = llm
     
-    def assess_rubric(
+    async def assess_rubric(
         self, 
         submission_text: str,
         rubric_name: str,
@@ -108,7 +108,7 @@ Do NOT score latent indicators here. Focus ONLY on level assignment.
         
         try:
             # Invoke the chain
-            result = chain.invoke({
+            result = await chain.ainvoke({
                 "rubric_name": rubric_name,
                 "rubric_context": rubric_context,
                 "submission": submission_text[:10000]

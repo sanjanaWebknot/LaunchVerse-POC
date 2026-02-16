@@ -37,7 +37,7 @@ class LatentScorerAgent:
         else:
             self.llm = llm
             
-    def score_rubric(
+    async def score_rubric(
         self, 
         submission_text: str,
         rubric_name: str,
@@ -99,7 +99,7 @@ Each object MUST contain:
         chain = prompt | structured_llm
         
         try:
-            result = chain.invoke({
+            result = await chain.ainvoke({
                 "rubric_name": rubric_name,
                 "assessment_context": assessment_context,
                 "submission": submission_text[:5000]  # Limit context as we rely heavily on extracted evidence

@@ -4,8 +4,8 @@ Orchestrates the complete evaluation pipeline (Parallelized)
 """
 from datetime import datetime
 from typing import Dict, Any, List
-import concurrent.futures
-
+import asyncio
+import time
 from src.models.schemas import (
     Submission, 
     EvaluationResult,
@@ -16,11 +16,14 @@ from src.models.schemas import (
 from src.models.rubrics import get_rubric
 from src.agents.rubric_selector import RubricSelectorAgent
 from src.agents.level_assessor import LevelAssessorAgent
+from src.agents.level_assessor_split import LevelAssessorSplitAgent
+from src.agents.level_latent_assessor import LevelLatentAssessorAgent
 from src.agents.latent_scorer import LatentScorerAgent
 from src.agents.feedback_generator import FeedbackGeneratorAgent
 from src.engines.percentile_engine import PercentileEngine
 from src.engines.aggregation_engine import AggregationEngine
 from src.utils.logger import setup_logger
+from src.utils.config import Config
 
 
 class EvaluationWorkflow:
@@ -39,7 +42,18 @@ class EvaluationWorkflow:
         
         # Initialize agents
         self.rubric_selector = RubricSelectorAgent()
-        self.level_assessor = LevelAssessorAgent()
+        
+        # Select assessor based on Config
+        if Config.ASSESSOR_MODE == "SPLIT":
+            self.logger.info("Using LevelAssessorSplitAgent (Parallel sub-skills)")
+            self.level_assessor = LevelAssessorSplitAgent()
+        elif Config.ASSESSOR_MODE == "SPLIT_LATENT":
+            self.logger.info("Using LevelLatentAssessorAgent (Merged Level+Latent, Parallel sub-skills)")
+            self.level_assessor = LevelLatentAssessorAgent()
+        else:
+            self.logger.info("Using LevelAssessorAgent (Batched sub-skills)")
+            self.level_assessor = LevelAssessorAgent()
+            
         self.latent_scorer = LatentScorerAgent()
         self.feedback_generator = FeedbackGeneratorAgent()
         
@@ -47,7 +61,7 @@ class EvaluationWorkflow:
         self.percentile_engine = PercentileEngine()
         self.aggregation_engine = AggregationEngine()
     
-    def run(self, submission: Submission) -> EvaluationResult:
+    async def run(self, submission: Submission) -> EvaluationResult:
         """
         Execute evaluation workflow
         
@@ -57,49 +71,56 @@ class EvaluationWorkflow:
         Returns:
             EvaluationResult with scores and feedback
         """
-        self.logger.info(f"Starting evaluation for submission {submission.submission_id}")
+        start_total = time.perf_counter()
+        self.logger.info(f"Starting evaluation for submission {submission.submission_id} (Mode: {Config.ASSESSOR_MODE})")
         
         # Step 1: Select rubrics
-        selected_rubrics = self.rubric_selector.select_rubrics(
+        start = time.perf_counter()
+        selected_rubrics = await self.rubric_selector.select_rubrics(
             submission.challenge_description,
             submission.submission_text
         )
-        self.logger.info(f"Selected {len(selected_rubrics)} rubrics")
+        end = time.perf_counter()
+        self.logger.info(f"[Timing] Rubric Selection: {end - start:.3f}s")
+        self.logger.info(f"Selected {len(selected_rubrics)} rubrics in {end - start} seconds")
         
-        # Step 2: Assess rubrics in PARALLEL
-        surface_skills = []
+        # Step 2: Assess rubrics in PARALLEL using asyncio.gather
+        start = time.perf_counter()
         
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            # Create a map of future -> rubric_name for debugging
-            future_to_rubric = {
-                executor.submit(
-                    self._assess_rubric, 
-                    submission.submission_text, 
-                    r.rubric_name,
-                    r.weight
-                ): r.rubric_name 
-                for r in selected_rubrics
-            }
-            
-            for future in concurrent.futures.as_completed(future_to_rubric):
-                rubric_name = future_to_rubric[future]
-                try:
-                    surface_skill = future.result()
-                    surface_skills.append(surface_skill)
-                except Exception as exc:
-                    self.logger.error(f"Rubric assessment generated an exception for {rubric_name}: {exc}")
+        tasks = [
+            self._assess_rubric(
+                submission.submission_text, 
+                r.rubric_name,
+                r.weight
+            )
+            for r in selected_rubrics
+        ]
+        
+        surface_skills = await asyncio.gather(*tasks)
+        
+        end = time.perf_counter()
+        self.logger.info(f"[Timing] Parallel Rubric Assessment: {end - start:.3f}s")
         
         # Step 3: Calculate composite score
         # Pass weights implicitly via surface_skills objects
+        start = time.perf_counter()
         composite_score = self.aggregation_engine.calculate_composite_score(surface_skills)
+        end = time.perf_counter()
+        self.logger.info(f"[Timing] Composite Score Calculation: {end - start:.3f}s")
         self.logger.info(f"Composite score: {composite_score}")
         
         # Step 4: Generate feedback
-        feedback = self.feedback_generator.generate_feedback(
-            submission.submission_text,
+        start = time.perf_counter()
+        feedback = await self.feedback_generator.generate_feedback(
             surface_skills,
             composite_score
         )
+        end = time.perf_counter()
+        self.logger.info(f"[Timing] Feedback Generation: {end - start:.3f}s")
+        
+        total_time = time.perf_counter() - start_total
+        self.logger.info(f"[Timing] TOTAL WORKFLOW: {total_time:.3f}s")
+
         
         # Create result
         result = EvaluationResult(
@@ -115,7 +136,7 @@ class EvaluationWorkflow:
         self.logger.info("Evaluation complete")
         return result
     
-    def _assess_rubric(
+    async def _assess_rubric(
         self, 
         submission_text: str, 
         rubric_name: str,
@@ -132,6 +153,7 @@ class EvaluationWorkflow:
         Returns:
             SurfaceSkillAssessment with all sub-skills evaluated and weight set
         """
+        start_total = time.perf_counter()
         self.logger.info(f"Assessing rubric: {rubric_name} (Weight: {rubric_weight})")
         
         # Get rubric definition
@@ -142,32 +164,50 @@ class EvaluationWorkflow:
             raise ValueError(f"Rubric not found: {rubric_name}")
         
         # Step 2: Assess Levels & Extract Evidence (Parallel per rubric)
-        # Now includes Structured Diagnostic Questioning
-        rubric_result = self.level_assessor.assess_rubric(
+        start_step = time.perf_counter()
+        rubric_result = await self.level_assessor.assess_rubric(
             submission_text,
             rubric_name,
             rubric
         )
-
-        # Step 3: Score Latent Indicators (Batched per rubric)
-        # This evaluates within-level gradient
-        latent_result = self.latent_scorer.score_rubric(
-            submission_text,
-            rubric_name,
-            rubric_result.sub_skills
+        self.logger.info(
+            f"[Timing][{rubric_name}] Level Assessment: {time.perf_counter() - start_step:.3f}s"
         )
 
-        # Merge results
-        # Create lookup for latent scores & rationales
+        # Step 3: Score Latent Indicators
         latent_map = {}
         latent_rationale_map = {}
-        for score_item in latent_result.scores:
-            key = score_item.sub_skill_name.strip().lower()
-            latent_map[key] = score_item.latent_indicators
-            latent_rationale_map[key] = score_item.rationale
-            
-            latent_map[score_item.sub_skill_name] = score_item.latent_indicators
-            latent_rationale_map[score_item.sub_skill_name] = score_item.rationale
+        
+        if Config.ASSESSOR_MODE == "SPLIT_LATENT":
+            # Latent scores already included in rubric_result
+            self.logger.info(f"Skipping separate latent scoring for {rubric_name} (SPLIT_LATENT mode)")
+            for res in rubric_result.sub_skills:
+                key = res.sub_skill_name.strip().lower()
+                latent_map[key] = res.latent_indicators
+                latent_rationale_map[key] = res.latent_rationale
+                # Also store exact match
+                latent_map[res.sub_skill_name] = res.latent_indicators
+                latent_rationale_map[res.sub_skill_name] = res.latent_rationale
+        else:
+            # Step 3: Score Latent Indicators (Batched per rubric)
+            start_step = time.perf_counter()
+            latent_result = await self.latent_scorer.score_rubric(
+                submission_text,
+                rubric_name,
+                rubric_result.sub_skills
+            )
+            self.logger.info(
+                f"[Timing][{rubric_name}] Latent Scoring: {time.perf_counter() - start_step:.3f}s"
+            )
+
+            # Create lookup for latent scores & rationales
+            for score_item in latent_result.scores:
+                key = score_item.sub_skill_name.strip().lower()
+                latent_map[key] = score_item.latent_indicators
+                latent_rationale_map[key] = score_item.rationale
+                # Also store exact match
+                latent_map[score_item.sub_skill_name] = score_item.latent_indicators
+                latent_rationale_map[score_item.sub_skill_name] = score_item.rationale
 
         # Process results
         sub_skill_assessments = []
@@ -239,10 +279,15 @@ class EvaluationWorkflow:
         surface_percentile = self.aggregation_engine.aggregate_sub_skills_to_surface(
             sub_skill_assessments
         )
-
+        total_rubric_time = time.perf_counter() - start_total
+        self.logger.info(
+            f"[Timing][{rubric_name}] TOTAL: {total_rubric_time:.3f}s"
+        )
         return SurfaceSkillAssessment(
             skill_name=rubric_name,
             sub_skills=sub_skill_assessments,
             percentile=surface_percentile,
             weight=rubric_weight
         )
+        
+
