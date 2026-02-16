@@ -52,7 +52,7 @@ class RubricSelectorAgent:
         submission_text: str
     ) -> List[RubricSelection]:
         """
-        Analyzes submission and selects 2-4 applicable rubrics from library.
+        Analyzes submission and selects 2 applicable rubrics from library.
         Assigns weights summing to 1.0.
         
         Args:

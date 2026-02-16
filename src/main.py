@@ -1,11 +1,14 @@
 """
 Main entry point for LaunchVerse Evaluation Pipeline
+Supports:
+- CLI execution
+- FastAPI route
 """
 import json
 import sys
 import os
 from pathlib import Path
-
+from fastapi import FastAPI,HTTPException
 # Add project root to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -15,11 +18,23 @@ from src.models.schemas import Submission
 from src.workflow.evaluation_graph import EvaluationWorkflow
 from src.utils.config import Config
 from src.utils.logger import setup_logger
+logger = setup_logger("Main")
 
+app = FastAPI(title="LaunchVerse Evaluation API", version="1.0.0")
+@app.post("/evaluate")
+def evaluate_submission(submission:Submission):
+    """Evaluate submission endpoint"""
+    try:
+        logger.info(f"API for submission recieved as {submission}")
+        workflow = EvaluationWorkflow()
+        result = workflow.run(submission)
+        return result
+    except Exception as e:
+        logger.error(f"Error during evaluation: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 def main():
     """Main execution function"""
-    logger = setup_logger("Main")
     
     try:
         # Check for submission file argument
