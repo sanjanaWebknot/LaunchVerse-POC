@@ -40,8 +40,8 @@ class SubSkillResult(BaseModel):
     level: SkillLevel
     evidence_citations: List[str]
     rationale: str
-    diagnostic_questions: List[str]
-    diagnostic_answers: List[str]
+    diagnostic_questions: List[str] = Field(default_factory=list)
+    diagnostic_answers: List[str] = Field(default_factory=list)
 
 
 class LatentScoreItem(BaseModel):
@@ -64,8 +64,8 @@ class SubSkillLatentResult(BaseModel):
     rationale: str
     latent_indicators: LatentIndicators
     latent_rationale: str
-    diagnostic_questions: List[str]
-    diagnostic_answers: List[str]
+    diagnostic_questions: List[str] = Field(default_factory=list)
+    diagnostic_answers: List[str] = Field(default_factory=list)
 
 
 class RubricAssessmentOutput(BaseModel):
@@ -95,7 +95,7 @@ class SurfaceSkillAssessment(BaseModel):
 
 class RubricSelection(BaseModel):
     rubric_name: str
-    justification: str
+    justification: Optional[str] = Field(default=None, description="Justification for selecting this rubric")
     weight: float = Field(ge=0.0, le=1.0, description="Weight of this rubric in the overall score. Sum of all weights must be 1.0.")
 
 
@@ -116,6 +116,7 @@ class Submission(BaseModel):
     challenge_description: str
     submission_text: str
     team_members: List[TeamMemberContribution]
+    predefined_rubrics: Optional[List[RubricSelection]] = Field(default=None, description="Optional override for rubric selection")
 
 
 class EvaluationResult(BaseModel):

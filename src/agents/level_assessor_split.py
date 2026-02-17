@@ -119,12 +119,12 @@ Perform structured diagnostic evaluation:
 
 Output Requirements:
 Return a JSON object with:
-- sub_skill_name (exact match: {sub_skill_name})
-- diagnostic_questions (list of strings)
-- diagnostic_answers (list of strings)
-- level (L1, L2, L3, or L4)
-- evidence_citations (array of quotes)
-- rationale (mapping explanation)
+- sub_skill_name: exact match: {sub_skill_name}
+- level: (L1, L2, L3, or L4)
+- evidence_citations: (array of short quotes)
+- rationale: (level mapping explanation)
+- diagnostic_questions: (list of 3-4 diagnostic questions)
+- diagnostic_answers: (list of answers to those questions)
 """),
             ("user", "Submission:\n{submission}")
         ])

@@ -48,21 +48,19 @@ class RubricSelectorAgent:
         
     async def select_rubrics(
         self, 
-        challenge_description: str, 
-        submission_text: str
+        challenge_description: str
     ) -> List[RubricSelection]:
         """
-        Analyzes submission and selects 2 applicable rubrics from library.
+        Analyzes challenge description and selects 2 applicable rubrics from library.
         Assigns weights summing to 1.0.
         
         Args:
             challenge_description: The challenge/prompt description
-            submission_text: The student submission text
             
         Returns:
             List[RubricSelection] with justification and weight for each
         """
-        self.logger.info("Selecting rubrics for submission")
+        self.logger.info("Selecting rubrics for challenge")
         
         # Create rubric descriptions
         rubric_descriptions = "\n".join([
@@ -74,10 +72,7 @@ class RubricSelectorAgent:
             ("system", """You are a senior academic assessment architect designing AI-driven rubric selection.
 
 Your task:
-Select between {min_rubrics} and {max_rubrics} AAC&U VALUE rubrics that are MOST defensible for evaluating this submission.
-
-You are NOT selecting rubrics based on topic.
-You are selecting rubrics based ONLY on demonstrable, assessable evidence in the submission.
+Select between {min_rubrics} and {max_rubrics} AAC&U VALUE rubrics that are MOST defensible for evaluating submissions for this challenge.
 
 AVAILABLE RUBRICS:
 {rubric_descriptions}
@@ -92,44 +87,33 @@ HARD CONSTRAINTS:
 
 STRICT SELECTION RULES:
 
-1. Evidence-Based Selection
-   - A rubric may ONLY be selected if observable evidence exists in the submission.
-   - If no concrete evidence exists, DO NOT select the rubric.
-
-2. Skill Demonstration > Topic Matching
-   - Select based on demonstrated cognitive skills.
+1. Skill Expectation > Topic Matching
+   - Select based on expected cognitive skills for the challenge.
    - Ignore superficial keyword matches.
 
-3. Conceptual Diversity
-   - Avoid selecting overlapping rubrics unless clearly distinct evidence supports both.
-   - Prefer breadth of demonstrated competencies.
+2. Conceptual Diversity
+   - Avoid selecting overlapping rubrics unless clearly distinct.
+   - Prefer breadth of expected competencies.
 
-4. Depth Sensitivity
-   - If submission is shallow, select closer to {min_rubrics}.
-   - If submission is rich and multidimensional, select closer to {max_rubrics}.
-
-5. Weighting Rules
+3. Weighting Rules
    - Assign weights between 0.0–1.0.
    - Weights MUST sum to exactly 1.0.
-   - Higher weight = stronger, clearer evidence.
-   - Avoid uniform weights unless evidence is truly equal.
-   - Use proportional weighting based on strength and clarity of demonstration.
+   - Higher weight = more central to the challenge objectives.
+   - Avoid uniform weights unless objectives are truly equal.
 
-6. Justification Quality
+4. Justification Quality
    For each rubric:
-   - Cite specific observed behaviors or elements from the submission.
-   - Explain why the rubric is assessable.
+   - Explain why the rubric is essential for this challenge.
    - Explain why weight level is appropriate.
 
 SELF-CHECK BEFORE RETURNING:
 - Confirm number of rubrics is within [{min_rubrics}, {max_rubrics}].
 - Confirm total weight equals exactly 1.0.
-- Confirm each rubric has clear evidence cited.
 
 Return ONLY a structured JSON object matching the required schema.
 Do NOT include commentary outside the JSON.
 """),
-            ("user", "Challenge: {challenge}\n\nSubmission: {submission}")
+            ("user", "Challenge: {challenge}")
         ])
         
         # Use structured output
@@ -141,8 +125,7 @@ Do NOT include commentary outside the JSON.
                 "rubric_descriptions": rubric_descriptions,
                 "min_rubrics": Config.MIN_RUBRICS,
                 "max_rubrics": Config.MAX_RUBRICS,
-                "challenge": challenge_description,
-                "submission": submission_text[:5000]  # Limit context
+                "challenge": challenge_description
             })
             
             log_llm_call(

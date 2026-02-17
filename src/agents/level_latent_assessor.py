@@ -127,14 +127,14 @@ Differentiate these scores based on evidence.
 
 Output Requirements:
 Return a JSON object with:
-- sub_skill_name (exact match: {sub_skill_name})
-- diagnostic_questions (list of strings)
-- diagnostic_answers (list of strings)
-- level (L1, L2, L3, or L4)
-- evidence_citations (array of quotes)
-- rationale (level mapping explanation)
-- latent_indicators (object with 5 scores)
-- latent_rationale (explanation for the differentiated latent scores)
+- sub_skill_name: exact match: {sub_skill_name}
+- level: (L1, L2, L3, or L4)
+- evidence_citations: (array of short quotes)
+- rationale: (level mapping explanation)
+- diagnostic_questions: (list of 3-4 diagnostic questions)
+- diagnostic_answers: (list of answers to those questions)
+- latent_indicators: (object with 5 scores: completeness, precision, coherence, justification, intentionality)
+- latent_rationale: (explanation for the differentiated latent scores)
 """),
             ("user", "Submission:\n{submission}")
         ])

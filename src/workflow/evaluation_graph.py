@@ -76,10 +76,16 @@ class EvaluationWorkflow:
         
         # Step 1: Select rubrics
         start = time.perf_counter()
-        selected_rubrics = await self.rubric_selector.select_rubrics(
-            submission.challenge_description,
-            submission.submission_text
-        )
+        
+        if submission.predefined_rubrics:
+            self.logger.info("Using predefined rubrics from submission")
+            selected_rubrics = submission.predefined_rubrics
+        else:
+            self.logger.info("Automatically selecting rubrics based on challenge description")
+            selected_rubrics = await self.rubric_selector.select_rubrics(
+                submission.challenge_description
+            )
+            
         end = time.perf_counter()
         self.logger.info(f"[Timing] Rubric Selection: {end - start:.3f}s")
         self.logger.info(f"Selected {len(selected_rubrics)} rubrics in {end - start} seconds")
