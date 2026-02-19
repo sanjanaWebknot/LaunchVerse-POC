@@ -16,7 +16,7 @@ class Config:
     ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
     
     # Model Configuration
-    MODEL_NAME = os.getenv("MODEL_NAME", "gpt-4o")
+    MODEL_NAME = os.getenv("MODEL_NAME", "gpt-4.1-mini")
     TEMPERATURE = float(os.getenv("TEMPERATURE", "0.2"))
     
     # Paths
@@ -28,7 +28,9 @@ class Config:
     
     # Evaluation Settings
     MIN_RUBRICS = 2
-    MAX_RUBRICS = 4
+    MAX_RUBRICS = 2
+    # Modes: "BATCHED", "SPLIT", "SPLIT_LATENT"
+    ASSESSOR_MODE = "SPLIT_LATENT"
     
     @classmethod
     def validate(cls):

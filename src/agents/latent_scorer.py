@@ -1,34 +1,24 @@
 """
-Latent Score Calculator Agent
-Calculates latent scores (0.0-1.0) using 5 quality indicators
+Latent Scorer Agent
+Calculates latent scores (0.0-1.0) for sub-skills based on assigned levels
 """
-from typing import List
+from typing import Dict, List, Any
 from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from langchain.prompts import ChatPromptTemplate
 
-from src.models.schemas import SkillLevel, LatentIndicators
+from src.models.schemas import SubSkillResult, LatentScoreBatch, LatentScoreItem
 from src.utils.logger import setup_logger, log_llm_call
 from src.utils.config import Config
 
 
 class LatentScorerAgent:
     """
-    Calculates latent score (0.0-1.0) using 5 indicators:
-    1. Completeness
-    2. Precision
-    3. Coherence
-    4. Justification
-    5. Intentionality
+    Evaluates within-level gradient strength after level assignment.
+    Does NOT change the level or re-evaluate descriptors.
     """
     
     def __init__(self, llm=None):
-        """
-        Initialize the latent scorer agent
-        
-        Args:
-            llm: Language model instance (optional)
-        """
         self.logger = setup_logger("LatentScorer")
         
         if llm is None:
@@ -46,119 +36,84 @@ class LatentScorerAgent:
                 )
         else:
             self.llm = llm
-    
-    def calculate_latent_score(
-        self,
-        submission_text: str,
-        sub_skill_name: str,
-        assigned_level: SkillLevel,
-        level_descriptor: str,
-        evidence: List[str]
-    ) -> LatentIndicators:
-        """
-        Calculates latent score (0.0-1.0) using 5 indicators.
-        
-        Args:
-            submission_text: The submission text
-            sub_skill_name: Name of the sub-skill
-            assigned_level: The assigned level (L1-L4)
-            level_descriptor: Description of what the level expects
-            evidence: List of evidence citations
             
-        Returns:
-            LatentIndicators with scores for each dimension
+    async def score_rubric(
+        self, 
+        submission_text: str,
+        rubric_name: str,
+        assessment_results: List[SubSkillResult]
+    ) -> LatentScoreBatch:
         """
-        self.logger.info(f"Calculating latent score for {sub_skill_name} at {assigned_level}")
+        Batched scoring of latent indicators for all sub-skills in a rubric.
+        """
+        self.logger.info(f"Scoring latent indicators for rubric: {rubric_name} (Batched)")
         
-        evidence_text = "\n".join([f"- {e}" for e in evidence])
-        
+        # Build context from assessment results
+        assessment_context = ""
+        for res in assessment_results:
+            assessment_context += f"\n### Sub-Skill: {res.sub_skill_name}\n"
+            assessment_context += f"Assigned Level: {res.level.value}\n"
+            assessment_context += f"Evidence: {res.evidence_citations}\n"
+            assessment_context += f"Rationale: {res.rationale}\n"
+
         prompt = ChatPromptTemplate.from_messages([
-            ("system", """You are an expert educational assessor evaluating the quality within an assigned level.
+            ("system", """You are an expert evaluator measuring execution quality within an assigned level.
 
-Evaluate the quality within {assigned_level} for {sub_skill_name}.
+Input Context:
+Rubric: {rubric_name}
+Assigned Levels & Evidence:
+{assessment_context}
 
-Level Expectation: {level_descriptor}
+Task:
+For each sub-skill, evaluate the within-level strength (Latent Score) based on 5 universal indicators.
+Do NOT change the assigned level.
+Do NOT re-evaluate against the rubric descriptors.
+Measure ONLY the quality of execution within that specific level band.
 
-Evidence from submission:
-{evidence}
+CRITICAL: Evaluate each indicator independently. Avoid 'flat' or 'uniform' scoring (e.g., assigning 0.7 to everything) unless the evidence truly warrants it. Performance typically varies across these dimensions. Discern the nuances.
 
-Rate each indicator on a scale of 0.0 to 1.0:
+Indicators (0.0 - 1.0):
+1. Completeness: How fully does the work meet everything that the level expects?
+2. Precision/Accuracy: How clean, correct, and faithful is the execution?
+3. Coherence: Is the output internally consistent, or fragmented?
+4. Strength of Justification: How well does the work stay aligned to the stated issue, task, or context?
+5. Intentionality: Does the work look accidental or deliberate?
 
-1. COMPLETENESS (0.0-1.0): How fully does the work meet everything the level expects?
-   - 0.0-0.3: Major gaps, many expected elements missing
-   - 0.4-0.6: Some elements present, but incomplete
-   - 0.7-0.9: Most elements present and well-developed
-   - 1.0: All elements fully present and comprehensive
+Scoring Guidance:
+0.0-0.2: Minimal (barely meets level threshold)
+0.3-0.5: Emerging (meets core requirements but shaky)
+0.6-0.8: Competent (solid execution of the level)
+0.9-1.0: Advanced (exemplary execution of the level, bordering on next level)
 
-2. PRECISION (0.0-1.0): How clean, correct, and faithful is the execution?
-   - 0.0-0.3: Many errors, imprecise language, unclear execution
-   - 0.4-0.6: Some errors, generally correct but could be sharper
-   - 0.7-0.9: Very few errors, precise and accurate
-   - 1.0: Flawless execution, highly precise
-
-3. COHERENCE (0.0-1.0): Is the output internally consistent or fragmented?
-   - 0.0-0.3: Fragmented, contradictory, disconnected
-   - 0.4-0.6: Mostly coherent with some inconsistencies
-   - 0.7-0.9: Well-integrated and consistent
-   - 1.0: Perfectly coherent and unified
-
-4. JUSTIFICATION (0.0-1.0): How well aligned to the stated issue/task/context?
-   - 0.0-0.3: Poorly aligned, misses the point
-   - 0.4-0.6: Somewhat aligned, addresses task partially
-   - 0.7-0.9: Well-aligned, directly addresses task
-   - 1.0: Perfectly aligned and responsive
-
-5. INTENTIONALITY (0.0-1.0): Does the work look accidental or deliberate?
-   - 0.0-0.3: Appears rushed, accidental, or careless
-   - 0.4-0.6: Shows some deliberation but inconsistent
-   - 0.7-0.9: Clearly deliberate and thoughtful
-   - 1.0: Highly intentional and purposeful
-
-Return JSON with scores for each indicator:
-{{
-  "completeness": 0.0-1.0,
-  "precision": 0.0-1.0,
-  "coherence": 0.0-1.0,
-  "justification": 0.0-1.0,
-  "intentionality": 0.0-1.0
-}}"""),
-            ("user", "Submission excerpt:\n{submission}")
+Output Requirements:
+Return a JSON list of objects (one per sub-skill).
+Each object MUST contain:
+- sub_skill_name (exact match)
+- rationale (Brief explanation of the nuances justifying the differentiated scores)
+- latent_indicators object with the 5 scores
+"""),
+            ("user", "Submission Focus:\n{submission}")
         ])
         
-        formatted_prompt = prompt.format_messages(
-            assigned_level=assigned_level.value,
-            sub_skill_name=sub_skill_name,
-            level_descriptor=level_descriptor,
-            evidence=evidence_text,
-            submission=submission_text[:1500]
-        )
+        structured_llm = self.llm.with_structured_output(LatentScoreBatch)
+        chain = prompt | structured_llm
         
-        response = self.llm.invoke(formatted_prompt)
-        
-        log_llm_call(
-            self.logger,
-            "LatentScorer",
-            str(formatted_prompt),
-            response.content
-        )
-        
-        # TODO: Implement proper JSON parsing
-        # For now, return placeholder
-        indicators = LatentIndicators(
-            completeness=0.75,
-            precision=0.70,
-            coherence=0.80,
-            justification=0.75,
-            intentionality=0.78
-        )
-        
-        avg_score = (
-            indicators.completeness +
-            indicators.precision +
-            indicators.coherence +
-            indicators.justification +
-            indicators.intentionality
-        ) / 5.0
-        
-        self.logger.info(f"Latent score: {avg_score:.2f}")
-        return indicators
+        try:
+            result = await chain.ainvoke({
+                "rubric_name": rubric_name,
+                "assessment_context": assessment_context,
+                "submission": submission_text[:5000]  # Limit context as we rely heavily on extracted evidence
+            })
+            
+            log_llm_call(
+                self.logger,
+                "LatentScorer",
+                f"Scoring {len(assessment_results)} sub-skills for {rubric_name}",
+                f"Processed {len(result.scores)} scores"
+            )
+            
+            return result
+            
+        except Exception as e:
+            self.logger.error(f"Error in latent scoring: {e}")
+            raise e
